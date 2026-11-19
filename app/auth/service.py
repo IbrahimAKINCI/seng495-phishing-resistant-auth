@@ -197,7 +197,8 @@ def passkey_login_options(db: Session, username: str | None, ip: str = "unknown"
     if not ratelimit.allow(db, f"passkey-options:{ip}", config.PASSKEY_OPTIONS_MAX_PER_IP):
         raise too_many()
     user = _find_user(db, username) if username else None
-    # An unknown username gets usernameless options, so the response does not reveal whether it exists
+    # Issue #28: every username gets the same usernameless options, so the response does not
+    # reveal whether the account exists or has a passkey
     return webauthn_service.login_options(db, user, current_policy().rule("login").require_uv)
 
 
