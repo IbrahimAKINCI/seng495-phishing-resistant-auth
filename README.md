@@ -109,3 +109,13 @@ Numbers from the requirements: `app/auth/config.py`, `app/sessions/config.py`,
   The service does not read `X-Forwarded-For`, because any client can set that header.
   If it is ever deployed behind a proxy, run uvicorn with
   `--proxy-headers --forwarded-allow-ips=<proxy address>` so the real address is used.
+- **Passkeys must be discoverable (Issue #28).** Login options never list an account's
+  credential ids, because that list showed which usernames exist and have a passkey. The
+  browser therefore offers the passkeys stored on the authenticator for our RP ID, and
+  registration asks for a discoverable credential (`residentKey: required`). A security
+  key that cannot store discoverable credentials cannot be registered. When a username is
+  typed, the challenge is still tied to that account on the server (check 11).
+- **Registration timing (Issue #29).** A taken name and a new name both run Argon2id and
+  both end with one database commit; a new name only adds one INSERT inside that commit.
+  The registration *answer* still differs (400 for a taken name, 201 for a new one); that
+  is a design decision recorded in the report, not hidden by timing.
