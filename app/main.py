@@ -20,6 +20,7 @@ from app.friction.logs import ServerTimingMiddleware
 from app.friction.logs import router as friction_router
 from app.recovery import models as _recovery_models  # noqa: F401  (registers the tables)
 from app.recovery.router import router as recovery_router
+from app.security_headers import SecurityHeadersMiddleware
 from app.sessions import models as _session_models  # noqa: F401
 from app.sessions.deps import session_user_id
 from app.sessions.router import router as session_router
@@ -36,6 +37,7 @@ def create_app(dev_user_header: bool = False) -> FastAPI:
     init_db()
     app.add_exception_handler(AuthError, auth_error_handler)
     app.add_middleware(ServerTimingMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)  # Issue #35
 
     app.include_router(auth_router)        # Module A
     app.include_router(session_router)     # Module B
