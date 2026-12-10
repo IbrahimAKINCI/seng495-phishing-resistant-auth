@@ -147,3 +147,88 @@ def test_recovery_cannot_be_completed_twice(app):
     body = {"recovery_id": rec["recovery_id"], "token": rec["token"], "new_password": NEW_PASSWORD}
     assert new_browser(app).post("/recovery/complete", json=body).status_code == 200
     assert new_browser(app).post("/recovery/complete", json=body).status_code == 400
+
+
+# ---------- Issue #12: a request expires 24 hours after the wait ----------
+
+def test_request_expires_after_the_completion_window(app):
+    from app.recovery.service import COMPLETE_WINDOW
+
+    owner, codes = setup_codes(app)
+    rec = start(app, codes[0]).json()
+    clock.advance(WAITING_PERIOD + COMPLETE_WINDOW + 1)
+    body = {"recovery_id": rec["recovery_id"], "token": rec["token"], "new_password": NEW_PASSWORD}
+    assert new_browser(app).post("/recovery/complete", json=body).status_code == 400
+    # the owner's password still works and nothing is listed as pending any more
+    login(owner)
+    assert owner.get("/recovery/status").json()["pending"] == []
+
+
+def test_request_can_be_completed_just_before_it_expires(app):
+    from app.recovery.service import COMPLETE_WINDOW
+
+    _, codes = setup_codes(app)
+    rec = start(app, codes[0]).json()
+    clock.advance(WAITING_PERIOD + COMPLETE_WINDOW - 60)
+    body = {"recovery_id": rec["recovery_id"], "token": rec["token"], "new_password": NEW_PASSWORD}
+    assert new_browser(app).post("/recovery/complete", json=body).status_code == 200
+
+
+# ---------- Issue #34: completing cancels the other pending requests ----------
+
+def test_completing_cancels_other_pending_requests(app):
+    owner, codes = setup_codes(app)
+    attacker = start(app, codes[0]).json()       # a stolen code
+    mine = start(app, codes[1]).json()
+    clock.advance(WAITING_PERIOD + 5)
+    new = {"new_password": NEW_PASSWORD}
+    assert new_browser(app).post("/recovery/complete", json={**new, "recovery_id": mine["recovery_id"], "token": mine["token"]}).status_code == 200
+    late = new_browser(app).post("/recovery/complete", json={**new, "recovery_id": attacker["recovery_id"], "token": attacker["token"]})
+    assert late.status_code == 400 and "set-cookie" not in late.headers
+
+
+# ---------- Issue #14: completing recovery removes passkeys ----------
+
+def test_completion_removes_passkeys(app, authenticator):
+    owner, codes = setup_codes(app)
+    opts = owner.post("/auth/webauthn/register/options").json()
+    cred = authenticator.create(opts["options"])
+    assert owner.post("/auth/webauthn/register/verify", json={"challenge_id": opts["challenge_id"], "credential": cred}).status_code == 201
+
+    rec = start(app, codes[0]).json()
+    clock.advance(WAITING_PERIOD + 1)
+    recovered = new_browser(app)
+    body = {"recovery_id": rec["recovery_id"], "token": rec["token"], "new_password": NEW_PASSWORD}
+    assert recovered.post("/recovery/complete", json=body).status_code == 200
+
+    # the passkey on the lost device no longer logs in
+    device = new_browser(app)
+    opts = device.post("/auth/webauthn/login/options", json={}).json()
+    r = device.post("/session/login/passkey", json={"challenge_id": opts["challenge_id"], "credential": authenticator.get(opts["options"])})
+    assert r.status_code == 401
+    assert any("passkey" in n["message"] for n in recovered.get("/recovery/notifications").json())
+
+
+# ---------- Issue #30: same database work for an unknown name ----------
+
+def test_recovery_start_runs_the_same_queries_for_unknown_names(app):
+    from sqlalchemy import event
+
+    from app.auth.db import engine
+
+    setup_codes(app)
+    seen = []
+
+    def count(conn, cursor, statement, *args):
+        seen.append(statement.split()[0])
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        start(app, "AAAA-BBBB-CCCC")
+        existing = list(seen)
+        seen.clear()
+        start(app, "AAAA-BBBB-CCCC", username="nobody")
+        unknown = list(seen)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert existing == unknown

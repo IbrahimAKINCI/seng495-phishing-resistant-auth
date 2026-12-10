@@ -6,8 +6,10 @@ recovery code. The hardening (Week 11 task) limits the damage:
 - the code is useless for 24 hours, and the owner is notified at once and can cancel
   from any logged-in session;
 - the person recovering gets no session and can change nothing during the wait;
-- completing recovery ends every existing session, removes TOTP (the lost phone) and
-  needs a new password;
+- completing recovery ends every existing session, removes TOTP and passkeys (the lost
+  or stolen device, Issue #14) and needs a new password;
+- completing recovery cancels every other pending request of the account (Issue #34);
+- a request can be completed only within 24 hours after the wait ends (Issue #12);
 - wrong codes count towards a rate limit, like failed logins.
 """
 import hashlib
@@ -32,6 +34,8 @@ CODE_COUNT = 10
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I, easy to read
 CODE_LENGTH = 12  # about 60 bits
 WAITING_PERIOD = 24 * 3600
+# Issue #12: after the wait, the request can be completed for this long, then it expires
+COMPLETE_WINDOW = 24 * 3600
 RECOVERY_FAILED = "Recovery failed."
 
 
@@ -79,12 +83,13 @@ def start(db: DbSession, username: str, code: str, ip: str) -> tuple[str, str, f
     if ratelimit.is_blocked(db, key, ip):
         raise too_many()
     user = db.scalar(select(User).where(User.username == username))
-    row = None
-    if user is not None:
-        row = db.scalar(select(RecoveryCode).where(
-            RecoveryCode.user_id == user.id, RecoveryCode.code_hash == _hash_code(user.id, code), RecoveryCode.used.is_(False)
-        ))
-    if row is None:
+    # Issue #30: the code lookup runs for an unknown name too (against user id 0, which no
+    # account has), so both cases make the same queries and take the same time.
+    user_id = user.id if user is not None else 0
+    row = db.scalar(select(RecoveryCode).where(
+        RecoveryCode.user_id == user_id, RecoveryCode.code_hash == _hash_code(user_id, code), RecoveryCode.used.is_(False)
+    ))
+    if row is None or user is None:
         ratelimit.record_failure(db, key, ip)
         raise AuthError(400, RECOVERY_FAILED)
 
@@ -100,8 +105,18 @@ def start(db: DbSession, username: str, code: str, ip: str) -> tuple[str, str, f
     return req.id, token, req.ready_at
 
 
+def _expired(req: RecoveryRequest) -> bool:
+    return clock.now() > req.ready_at + COMPLETE_WINDOW
+
+
 def pending_for(db: DbSession, user_id: int) -> list[RecoveryRequest]:
-    return db.scalars(select(RecoveryRequest).where(RecoveryRequest.user_id == user_id, RecoveryRequest.status == "pending")).all()
+    rows = db.scalars(select(RecoveryRequest).where(RecoveryRequest.user_id == user_id, RecoveryRequest.status == "pending")).all()
+    old = [r for r in rows if _expired(r)]
+    for r in old:
+        r.status = "expired"
+    if old:
+        db.commit()
+    return [r for r in rows if r.status == "pending"]
 
 
 def cancel(db: DbSession, user_id: int, recovery_id: str) -> None:
@@ -119,6 +134,10 @@ def complete(db: DbSession, recovery_id: str, token: str, new_password: str) -> 
         raise AuthError(400, RECOVERY_FAILED)
     if clock.now() < req.ready_at:
         raise AuthError(403, "The waiting period has not ended yet.")
+    if _expired(req):
+        req.status = "expired"
+        db.commit()
+        raise AuthError(400, RECOVERY_FAILED)
     if passwords.check_password_rules(new_password or ""):
         raise AuthError(400, passwords.check_password_rules(new_password or ""))
 
@@ -127,10 +146,28 @@ def complete(db: DbSession, recovery_id: str, token: str, new_password: str) -> 
     user.password_hash = passwords.hash_password(new_password)
     if user.totp is not None:               # the lost phone's TOTP goes
         db.delete(user.totp)
+    # Issue #14 (team decision): passkeys go too. Recovery is for a lost or stolen device,
+    # and a passkey on that device would still log in. The user adds new passkeys after
+    # logging in with the new password.
+    removed_passkeys = len(user.passkeys)
+    for p in list(user.passkeys):
+        db.delete(p)
     req.status = "completed"
+    # Issue #34: a code stolen earlier may have started another request; it must not
+    # stay usable after the owner has recovered the account.
+    others = db.scalars(select(RecoveryRequest).where(
+        RecoveryRequest.user_id == user.id, RecoveryRequest.status == "pending", RecoveryRequest.id != req.id
+    )).all()
+    for other in others:
+        other.status = "cancelled"
     db.commit()
     db.refresh(user)
-    notify(db, user.id, "Your account was recovered. All sessions were ended and the password was changed.")
+    message = "Your account was recovered. All sessions were ended and the password was changed."
+    if removed_passkeys:
+        message += f" {removed_passkeys} passkey(s) were removed; add them again from your security page."
+    if others:
+        message += f" {len(others)} other pending recovery request(s) were cancelled."
+    notify(db, user.id, message)
     return user
 
 
