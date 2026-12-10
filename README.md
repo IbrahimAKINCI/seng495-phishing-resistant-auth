@@ -103,6 +103,13 @@ pull request. The result shows as a green check or a red cross on the pull reque
   completed for 24 more hours (`COMPLETE_WINDOW`), then it is marked `expired`.
 - **One recovery at a time (Issue #34).** Completing a recovery cancels every other pending
   request of that account, so a code stolen earlier cannot be used afterwards.
+- **Fatigue scenario (week 10).** None of the methods has a push approval, so repeated
+  logins cannot wear the user down; the risk is that the owner never learns the password is
+  known. Every correct password that ends in a TOTP prompt is recorded
+  (`app/sessions/fatigue.py`). Three unfinished prompts within 10 minutes send the owner one
+  notification for that burst, and the home page lists unfinished sign-ins of the last 24
+  hours with time and address. Nothing is blocked, so knowing the password is not enough to
+  lock the owner out.
 - **Friction runs (Issue #11).** The client registers its run (`POST /metrics/runs`) and gets
   a token; `POST /metrics/events` only accepts events of that run with that token. New runs
   are limited per address, and each run takes events for 2 hours and at most 5000 events.

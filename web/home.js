@@ -45,6 +45,12 @@ async function refresh() {
       [["Cancel recovery", async () => { await api(`/recovery/cancel/${r.recovery_id}`, { method: "POST" }); refresh(); }, "cancel-recovery-btn"]]));
   }
 
+  // Week 10, fatigue scenario: correct passwords that never got their code
+  const unfinished = await api("/session/unfinished-logins");
+  show("unfinished-box", unfinished.length > 0);
+  const ul = $("unfinished-list"); ul.innerHTML = "";
+  for (const u of unfinished) ul.appendChild(li(`${fmtTime(u.at)} from ${u.ip}`));
+
   const nl = $("notification-list"); nl.innerHTML = "";
   for (const n of await api("/recovery/notifications")) nl.appendChild(li(`${fmtTime(n.at)}: ${n.message}`));
 }

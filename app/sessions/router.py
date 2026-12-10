@@ -12,7 +12,7 @@ from app.auth import service as auth
 from app.auth.db import get_db
 from app.auth.router import Credentials, PasskeyLoginVerify, TotpLogin
 
-from . import config, service
+from . import config, fatigue, service
 from .deps import current_session
 from .models import Session
 
@@ -51,6 +51,7 @@ def login_password(body: Credentials, request: Request, response: Response, db: 
     started = time.perf_counter()
     result = auth.login_password(db, body.username, body.password, _ip(request))
     if isinstance(result, auth.TotpRequired):
+        fatigue.record_prompt(db, result.pending_id, _ip(request))  # week 10: fatigue scenario
         return {"status": "totp_required", "pending_id": result.pending_id}
     return _start_session(db, request, response, result, started)
 
@@ -59,6 +60,7 @@ def login_password(body: Credentials, request: Request, response: Response, db: 
 def login_totp(body: TotpLogin, request: Request, response: Response, db: DbSession = Depends(get_db)):
     started = time.perf_counter()
     result = auth.login_totp(db, body.pending_id, body.code, _ip(request))
+    fatigue.complete(db, body.pending_id)
     return _start_session(db, request, response, result, started)
 
 
@@ -115,3 +117,9 @@ def end_session(public_id: str, s: Session = Depends(current_session), db: DbSes
             service.revoke(db, x)
             return {"ok": True}
     return Response(status_code=404, content='{"detail":"Session not found."}', media_type="application/json")
+
+
+@router.get("/unfinished-logins")
+def unfinished_logins(s: Session = Depends(current_session), db: DbSession = Depends(get_db)):
+    """Week 10: correct passwords in the last 24 hours that never got their code."""
+    return [{"at": p.at, "ip": p.ip} for p in fatigue.unfinished_for(db, s.user_id)]

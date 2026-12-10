@@ -178,7 +178,7 @@ PROTECTED = [
     ("PATCH", "/auth/credentials/passkeys/1"), ("DELETE", "/auth/credentials/passkeys/1"),
     ("DELETE", "/auth/credentials/password"), ("DELETE", "/auth/credentials/totp"),
     ("POST", "/recovery/codes"), ("GET", "/recovery/status"), ("POST", "/recovery/cancel/x"),
-    ("GET", "/recovery/notifications"),
+    ("GET", "/recovery/notifications"), ("GET", "/session/unfinished-logins"),
 ]
 
 
