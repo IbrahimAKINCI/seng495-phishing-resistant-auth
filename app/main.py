@@ -16,6 +16,7 @@ from app.auth.deps import get_current_user_id
 from app.auth.errors import AuthError
 from app.auth.router import auth_error_handler
 from app.auth.router import router as auth_router
+from app.friction import models as _friction_models  # noqa: F401  (registers the table)
 from app.friction.logs import ServerTimingMiddleware
 from app.friction.logs import router as friction_router
 from app.recovery import models as _recovery_models  # noqa: F401  (registers the tables)

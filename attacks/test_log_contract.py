@@ -26,7 +26,10 @@ def test_service_writes_server_timing_lines_in_the_agreed_format(service, http):
 
 def test_service_writes_friction_lines_in_the_agreed_format(service, http):
     event = {"run_id": "contract-1", "flow": "login", "method": "password", "event": "flow_start", "t_ms": 0}
-    assert http.post("/metrics/events", json={"events": [event]}).status_code == 204
+    # Issue #11: events are accepted only for a run registered first, with its token
+    run = http.post("/metrics/runs", json={"run_id": "contract-1"})
+    assert run.status_code == 201
+    assert http.post("/metrics/events", json={"token": run.json()["token"], "events": [event]}).status_code == 204
     rows = logs.read_jsonl(service.results_dir / "friction.jsonl")
     assert any(r["run_id"] == "contract-1" for r in rows)
     for row in rows:
