@@ -1,13 +1,19 @@
 """Module B tests. They reuse the set-up from tests/conftest.py and run the real app
 with sessions (no X-Dev-User header). The base URL is https so the client sends
 Secure cookies, as a browser would."""
-import pyotp
-import pytest
-from fastapi.testclient import TestClient
+# Issue #13: tests/conftest.py sets the test settings (database, origin, keys) in the
+# environment, and app.auth.config reads them once, when it is first imported. It must
+# therefore be imported before anything from app. Otherwise, when tests_b runs on its
+# own, the app is configured with the defaults (origin http://localhost:8001, ./app.db)
+# and passkey registration fails with 400.
+from tests.conftest import PASSWORD, authenticator, fresh_state  # noqa: F401, I001  (must come first)
 
-from app.auth.clock import clock
-from app.main import create_app
-from tests.conftest import PASSWORD, authenticator, fresh_state  # noqa: F401
+import pyotp  # noqa: E402
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.auth.clock import clock  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture

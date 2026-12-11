@@ -21,7 +21,7 @@ class RecoveryRequest(Base):
     token_hash: Mapped[str] = mapped_column(String(64))  # given only to the person recovering
     created_at: Mapped[float] = mapped_column(Float)
     ready_at: Mapped[float] = mapped_column(Float)  # created_at + 24 hours (FR-B8)
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending, cancelled, completed
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending, cancelled, completed, expired
 
 
 class Notification(Base):

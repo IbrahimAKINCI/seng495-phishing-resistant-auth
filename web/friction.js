@@ -7,24 +7,36 @@
 //   - an authenticator prompt or opening the TOTP app happens outside the browser,
 //     so Module C's harness adds those steps itself.
 // Keystrokes are counted separately.
+//
+// Issue #11: the page first registers its run (POST /metrics/runs) and gets a token. The
+// server accepts events only with that token, so nobody else can add events to this run.
 
 const Friction = (() => {
   // The harness can set ?run=<id> so its runs can be matched with these events
   const runId = new URLSearchParams(location.search).get("run") || `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  let flow = null, method = null, t0 = 0, queue = [];
+  let flow = null, method = null, t0 = 0, queue = [], token = null;
   const counted = new WeakSet();
+  const tokenReady = fetch("/metrics/runs", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: runId }),
+  }).then((r) => (r.ok ? r.json() : null)).then((r) => { token = r && r.token; return token; }).catch(() => null);
 
   function push(event, detail = "") {
     if (!flow) return;
     queue.push({ run_id: runId, flow, method, event, t_ms: Math.round(performance.now() - t0), detail: String(detail).slice(0, 128) });
   }
 
-  function flush() {
-    if (!queue.length) return;
-    const body = JSON.stringify({ events: queue });
-    queue = [];
+  function send(events) {
+    const body = JSON.stringify({ token, events });
     if (navigator.sendBeacon) navigator.sendBeacon("/metrics/events", new Blob([body], { type: "application/json" }));
     else fetch("/metrics/events", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true });
+  }
+
+  function flush() {
+    if (!queue.length) return;
+    const events = queue;
+    queue = [];
+    if (token) send(events);
+    else tokenReady.then((t) => { if (t) send(events); });  // without a token the server would refuse them
   }
 
   document.addEventListener("keydown", (e) => { if (e.target.tagName === "INPUT") push("keystroke", e.target.id); });
