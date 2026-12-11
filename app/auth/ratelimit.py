@@ -54,10 +54,13 @@ def failure_count(db: Session, username: str) -> int:
     )
 
 
-def allow(db: Session, key: str, limit: int) -> bool:
+def allow(db: Session, key: str, limit: int, commit: bool = True) -> bool:
     """Issue #7: a simple counter for requests that cost work or storage (registration,
     passkey options). Returns False when `key` already made `limit` requests in the last
-    15 minutes; otherwise records this request and returns True."""
+    15 minutes; otherwise records this request and returns True.
+
+    With commit=False the caller commits the recorded request together with its own
+    changes (Issue #29: registration does exactly one commit on every path)."""
     now = clock.now()
     since = now - config.RATE_WINDOW_SECONDS
     used = db.scalar(select(func.count()).select_from(RequestEvent).where(RequestEvent.key == key, RequestEvent.at >= since))
@@ -65,5 +68,6 @@ def allow(db: Session, key: str, limit: int) -> bool:
         return False
     db.add(RequestEvent(key=key, at=now))
     db.execute(delete(RequestEvent).where(RequestEvent.at < now - 24 * 3600))
-    db.commit()
+    if commit:
+        db.commit()
     return True

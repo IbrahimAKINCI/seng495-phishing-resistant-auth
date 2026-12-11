@@ -102,7 +102,9 @@ def register_options(db: Session, user: User, require_uv: bool) -> tuple[dict, s
         user_id=user.webauthn_user_handle,
         challenge=ch.challenge,
         authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.PREFERRED,
+            # Issue #28: login options never list credential ids, so every passkey must be
+            # discoverable (stored on the authenticator with the user handle)
+            resident_key=ResidentKeyRequirement.REQUIRED,
             user_verification=_uv_requirement(require_uv),
         ),
         exclude_credentials=[PublicKeyCredentialDescriptor(id=p.credential_id) for p in user.passkeys],
@@ -149,14 +151,17 @@ def register_verify(db: Session, user: User, challenge_id: str, credential: dict
 # ---------- login ----------
 
 def login_options(db: Session, user: User | None, require_uv: bool) -> tuple[dict, str]:
-    """With a username the browser is told which passkeys to offer. Without one
-    (usernameless login) the browser offers any passkey stored for our RP ID."""
+    """The options are the same for every username: no allowCredentials list, so the
+    browser offers any passkey stored for our RP ID (usernameless login).
+
+    Issue #28: listing the account's credential ids showed which usernames exist and
+    have a passkey. When a known username is given, the challenge is still tied to
+    that user on the server, so check 11 only accepts that user's passkeys. Nothing
+    about this is visible in the response."""
     ch = _new_challenge(db, "authentication", user.id if user else None)
-    allow = [PublicKeyCredentialDescriptor(id=p.credential_id) for p in user.passkeys] if user else None
     options = generate_authentication_options(
         rp_id=config.RP_ID,
         challenge=ch.challenge,
-        allow_credentials=allow,
         user_verification=_uv_requirement(require_uv),
     )
     return json.loads(options_to_json(options)), ch.id

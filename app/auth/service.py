@@ -38,22 +38,27 @@ class TotpRequired:
 # ---------- FR-A1 / FR-A2: registration ----------
 
 def register(db: Session, username: str, password: str, ip: str = "unknown") -> User:
-    # Issue #7: every registration runs Argon2id, so limit how many one address can send
-    if not ratelimit.allow(db, f"register:{ip}", config.REGISTER_MAX_PER_IP):
+    # Issue #7: every registration runs Argon2id, so limit how many one address can send.
+    # Issue #29: the request is recorded without a commit here. Every path below ends with
+    # exactly one commit (the request record, plus the new account if there is one), so a
+    # new name no longer pays for an extra database write that a taken name skips.
+    if not ratelimit.allow(db, f"register:{ip}", config.REGISTER_MAX_PER_IP, commit=False):
         raise too_many()
     username = (username or "").strip().lower()
     # Format errors are answered at once: the rules are public, so this reveals nothing
     # about which accounts exist.
     if not USERNAME_RE.match(username) or passwords.check_password_rules(password or ""):
+        db.commit()
         raise AuthError(400, REGISTRATION_FAILED)
-    if db.scalar(select(User).where(User.username == username)) is not None:
-        # Issue #6: hash the password anyway, so a taken username takes as long as a
-        # new one and the response time does not reveal that the account exists.
-        passwords.hash_password(password)
+    taken = db.scalar(select(User).where(User.username == username)) is not None
+    # Issue #6: hash the password for a taken name too, so both paths take as long.
+    password_hash = passwords.hash_password(password)
+    if taken:
+        db.commit()
         raise AuthError(400, REGISTRATION_FAILED)
     user = User(
         username=username,
-        password_hash=passwords.hash_password(password),
+        password_hash=password_hash,
         webauthn_user_handle=os.urandom(32),
         created_at=clock.now(),
     )
@@ -197,7 +202,8 @@ def passkey_login_options(db: Session, username: str | None, ip: str = "unknown"
     if not ratelimit.allow(db, f"passkey-options:{ip}", config.PASSKEY_OPTIONS_MAX_PER_IP):
         raise too_many()
     user = _find_user(db, username) if username else None
-    # An unknown username gets usernameless options, so the response does not reveal whether it exists
+    # Issue #28: every username gets the same usernameless options, so the response does not
+    # reveal whether the account exists or has a passkey
     return webauthn_service.login_options(db, user, current_policy().rule("login").require_uv)
 
 
