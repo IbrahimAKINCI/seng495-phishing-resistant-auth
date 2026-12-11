@@ -80,6 +80,13 @@ def add_virtual_authenticator(env) -> None:
         "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True}})
 
 
+def log_out(env) -> None:
+    """Forgets the session. The page is left first: a home page that is still loading would
+    otherwise get a 401 and send the browser to the login page, over the next navigation."""
+    env.page.goto("about:blank")
+    env.page.context.clear_cookies()
+
+
 def enrol_passkey(env) -> None:
     """Set-up, not measured: log in with the password and add a passkey on the home page,
     then forget the session so the next page is a clean login page."""
@@ -92,7 +99,7 @@ def enrol_passkey(env) -> None:
     with page.expect_response("**/auth/webauthn/register/verify") as registered:
         page.click("#add-passkey-btn")
     assert registered.value.status == 201, "the passkey was not registered"
-    page.context.clear_cookies()
+    log_out(env)
 
 
 def passkey_login(env) -> str:

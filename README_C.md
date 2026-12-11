@@ -12,6 +12,7 @@ methods (password, password + TOTP, passkey). Only the team's own service is tes
   enumeration, session fixation and token reuse.
 - A software passkey authenticator for the passkey attacks.
 - A browser harness that counts the login steps of the three methods.
+- A friction campaign: 20 measured logins per method (steps, key presses, time).
 
 ## Folders
 
@@ -27,4 +28,5 @@ methods (password, password + TOTP, passkey). Only the team's own service is tes
 ```
 pytest attacks tests_c
 python -m harness.report
+python -m harness.friction_campaign
 ```
