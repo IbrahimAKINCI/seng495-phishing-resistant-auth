@@ -13,7 +13,6 @@ worked out by hand for each login, not from the code under test:
 Steps outside the browser (reading the code, answering the prompt) cannot be seen by the
 client, so the harness adds them (`extra_steps`).
 """
-import pytest
 
 from .driver import login_with_password, login_with_passkey, login_with_password_and_totp, passkey_login
 
@@ -47,9 +46,6 @@ def test_passkey_login_works_in_a_real_browser(env):
     assert me.json()["methods"] == ["passkey"]
 
 
-@pytest.mark.xfail(reason="finding: the login page logs flow_start when it loads and again when the passkey "
-                          "button is pressed, so a passkey login has two flow_start events under one run_id "
-                          "(and its timer restarts at the click). Module B, Issue #32.")
 def test_passkey_login_takes_two_steps(env):
     run = login_with_passkey(env)
     assert run.method == "passkey"
