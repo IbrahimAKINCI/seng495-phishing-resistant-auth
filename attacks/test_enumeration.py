@@ -82,7 +82,9 @@ def interleaved_run(clients, make_a, make_b):
 
 def same_answers(a, b) -> tuple[bool, str]:
     seen = {(r.status_code, r.text) for r in a} | {(r.status_code, r.text) for r in b}
-    return len(seen) == 1, f"answers seen: {sorted(seen)[:3]}"
+    examples = dict(sorted(seen, reverse=True))      # one answer for each status code
+    statuses = " ".join(f"{name} answered {sorted({r.status_code for r in group})}," for name, group in (("A", a), ("B", b)))
+    return len(seen) == 1, f"{statuses} examples: {sorted(examples.items())}"
 
 
 def timing_verdict(times_a: list[float], times_b: list[float]) -> tuple[bool, str]:

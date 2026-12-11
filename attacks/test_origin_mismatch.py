@@ -13,19 +13,23 @@ Three responses are tried, so each check of FR-A5 (Section 4.2) is tested on its
 
 Expected result, written down before the test was run (threat model, row A3):
     passkey         blocked  (the signature covers origin and RP ID; the service checks both)
-Passwords and one-time codes carry no origin, so the attack does not apply to them and
-they are not tested here.
+    password, password+totp    not_applicable  (nothing in the credential names a site)
+For these two the test shows why: a login that claims to come from the attacker's site is
+accepted like any other, so there is no origin check that could be tested.
 
 Controls: the same key, with honest values, is accepted before and after the attacks. Without
 them "blocked" could only mean that the test set-up is broken.
 
 The software authenticator is Module C's own (harness/softkey.py).
 """
+import time
+
 import httpx
+import pytest
 
 from harness.softkey import SoftKey
 
-from .conftest import new_username, register, session_login
+from .conftest import PASSWORD, enrol_totp, new_username, register, session_login
 
 ATTACKER_ORIGIN = "https://login-example-evil.test"
 ATTACKER_RP_ID = "login-example-evil.test"
@@ -79,3 +83,25 @@ def test_passkey_response_for_another_origin_is_rejected(service, http, report):
     assert report("origin_mismatch", "passkey", "blocked", actual, detail)
     assert actual == "blocked", f"accepted: {got_session}"
     assert all(r.status_code == 401 for r in attempts.values())
+
+
+@pytest.mark.parametrize("method", ["password", "password+totp"])
+def test_password_and_code_carry_no_origin(service, http, report, method):
+    username = new_username()
+    register(http, username)
+    assert session_login(http, username).status_code == 200
+    app = enrol_totp(http) if method == "password+totp" else None
+
+    headers = {"Origin": ATTACKER_ORIGIN}
+    with httpx.Client(base_url=service.base_url, timeout=30) as machine:
+        r = machine.post("/session/login/password", headers=headers,
+                         json={"username": username, "password": PASSWORD})
+        if app:
+            r = machine.post("/session/login/totp", headers=headers,
+                             json={"pending_id": r.json()["pending_id"], "code": app.at(time.time() + 30)})
+
+    accepted = r.status_code == 200 and "set-cookie" in r.headers
+    actual = "not_applicable" if accepted else "blocked"
+    assert report("origin_mismatch", method, "not_applicable", actual,
+                  f"login with the attacker's Origin header answered {r.status_code}; the credential names no site")
+    assert accepted, r.text
