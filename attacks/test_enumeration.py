@@ -123,8 +123,6 @@ def test_login_does_not_reveal_which_accounts_exist(report):
     assert actual == "blocked"
 
 
-@pytest.mark.xfail(reason="finding: registering a new name is about 3 ms slower than a taken name (the new "
-                          "account is written to the database), and the 95% intervals do not overlap. Issue #29.")
 def test_registration_timing_does_not_reveal_taken_names(report):
     with running_service() as svc, address_pool(svc, 12) as pool:
         taken = register_accounts(pool, GROUP_SIZE + WARM_UP)
@@ -158,9 +156,6 @@ def test_registration_answer_does_not_reveal_taken_names(report):
     assert actual == "blocked"
 
 
-@pytest.mark.xfail(reason="finding: recovery for an existing account is about 0.3 to 0.4 ms slower than for an "
-                          "unknown name (one more database query); the difference is under 5 ms but the 95% "
-                          "intervals do not overlap (FR-C9 rule). Module B (app/recovery), Issue #30.")
 def test_recovery_does_not_reveal_which_accounts_exist(report):
     with running_service() as svc, address_pool(svc, 14) as pool:
         existing = register_accounts(pool, GROUP_SIZE + WARM_UP)
@@ -178,9 +173,6 @@ def test_recovery_does_not_reveal_which_accounts_exist(report):
     assert actual == "blocked"
 
 
-@pytest.mark.xfail(reason="finding: /auth/webauthn/login/options lists the credential id of an account's "
-                          "passkeys (allowCredentials) and answers with an empty list for unknown names, so the "
-                          "response shows which usernames have a passkey. Issue #28.")
 def test_passkey_options_do_not_reveal_which_accounts_have_a_passkey(report):
     with running_service() as svc, address_pool(svc, 15) as pool:
         owner = new_username()
