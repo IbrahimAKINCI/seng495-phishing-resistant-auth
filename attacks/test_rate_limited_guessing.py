@@ -19,6 +19,8 @@ Expected results, written down before the tests were run (threat model, row A7):
 Each test starts its own service, because it makes many failed logins from 127.0.0.1
 and would otherwise block every later test in the module.
 """
+import time
+
 import httpx
 
 from .conftest import PASSWORD, enrol_totp, new_username, register, session_login
@@ -106,6 +108,39 @@ def test_knowing_the_password_is_not_enough_without_the_code(report):
     detail = f"password alone asked for code: {asked_for_code}; code guessing blocked after {blocked_from} attempts"
     assert report("brute_force", "password+totp", "blocked", actual, detail)
     assert actual == "blocked"
+
+
+def test_leaked_passwords_give_no_session_when_totp_is_on(report):
+    """Credential stuffing where some leaked pairs are still correct, against accounts with
+    TOTP. A correct pair only leads to the code prompt. The wrong pairs run into the address
+    limit, after which even a correct pair is refused."""
+    with running_service() as svc, client(svc) as caller:
+        leaked = [new_username() for _ in range(3)]
+        for name in leaked:
+            with client(svc) as owner:
+                register(owner, name)
+                assert session_login(owner, name).status_code == 200
+                app = enrol_totp(owner)
+
+        # control: with the code, the owner of such an account does get a session
+        with client(svc) as owner:
+            pending = attempt(owner, leaked[-1], PASSWORD).json()["pending_id"]
+            r = owner.post("/session/login/totp", json={"pending_id": pending, "code": app.at(time.time() + 30)})
+            assert r.status_code == 200, r.text
+
+        correct = [attempt(caller, name, PASSWORD) for name in leaked]
+        wrong = [attempt(caller, f"unknown-{i}", "leaked-password").status_code for i in range(ADDRESS_LIMIT + 5)]
+        after_limit = attempt(caller, leaked[0], PASSWORD).status_code
+
+    sessions = sum("set-cookie" in r.headers for r in correct)
+    asked = sum(r.json().get("status") == "totp_required" for r in correct)
+    blocked_from = wrong.index(429) if 429 in wrong else None
+    ok = sessions == 0 and asked == len(leaked) and blocked_from == ADDRESS_LIMIT and after_limit == 429
+    actual = "blocked" if ok else "succeeded"
+    detail = (f"{len(leaked)} correct pairs: {asked} asked for the code, {sessions} sessions; wrong pairs blocked "
+              f"after {blocked_from} (limit {ADDRESS_LIMIT}); a correct pair afterwards answered {after_limit}")
+    assert report("credential_stuffing", "password+totp", "blocked", actual, detail)
+    assert actual == "blocked", detail
 
 
 def test_passkey_has_no_password_to_guess(report):

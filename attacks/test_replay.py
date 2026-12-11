@@ -6,8 +6,8 @@ example on a look-alike page, and sends it again to the real service.
 Expected results, written down before the tests were run (threat model, row A2):
     password        succeeded  (a password can be reused)
     password+totp   blocked    (a one-time code is accepted once)
-    passkey         blocked    (not tested here: it needs a software authenticator,
-                                which is planned with the origin mismatch test)
+    passkey         blocked    (the signed response is tied to a challenge the
+                                service accepts once)
 
 Each test has a control: the first use of the credential must be accepted, otherwise
 a "blocked" result would only show that the test set-up is broken."""
@@ -16,6 +16,7 @@ import time
 import httpx
 
 from .conftest import PASSWORD, enrol_totp, new_username, register, session_login
+from .test_origin_mismatch import enrol_passkey
 
 
 def new_machine(service) -> httpx.Client:
@@ -75,3 +76,31 @@ def test_totp_code_replay_is_blocked(service, http, report):
     assert report("replay", "password+totp", "blocked", actual, detail)
     assert actual == "blocked"
     assert replay.status_code == 401 and reuse.status_code == 401
+
+
+def test_passkey_response_replay_is_blocked(service, http, report):
+    username = new_username()
+    register(http, username)
+    key = enrol_passkey(service, http, username)
+
+    with new_machine(service) as victim_browser:
+        options = victim_browser.post("/auth/webauthn/login/options", json={"username": username}).json()
+        captured = {"challenge_id": options["challenge_id"], "credential": key.assertion(options["options"])}
+        first = victim_browser.post("/session/login/passkey", json=captured)
+        # control: the first use of the signed response is accepted
+        assert first.status_code == 200, first.text
+
+    with new_machine(service) as attacker:
+        # attack 1: exactly what was captured, sent again
+        replay = attacker.post("/session/login/passkey", json=captured)
+        # attack 2: the captured signature with a challenge the attacker has just asked for
+        fresh = attacker.post("/auth/webauthn/login/options", json={"username": username}).json()
+        moved = attacker.post("/session/login/passkey",
+                              json={"challenge_id": fresh["challenge_id"], "credential": captured["credential"]})
+
+    got_session = replay.status_code == 200 or moved.status_code == 200
+    actual = "succeeded" if got_session else "blocked"
+    detail = f"same request again status {replay.status_code}, under a new challenge status {moved.status_code}"
+
+    assert report("replay", "passkey", "blocked", actual, detail)
+    assert replay.status_code == 401 and moved.status_code == 401
