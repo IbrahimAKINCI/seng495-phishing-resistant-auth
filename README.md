@@ -29,6 +29,17 @@ python -m playwright install chromium   # once, for the browser tests
 cp .env.example .env        # then put your own SECRET_KEY in .env
 ```
 
+## Start everything with Docker
+
+```
+docker compose up --build
+```
+
+This starts the service on http://localhost:8001 and runs the whole test suite once in a
+second container (look for the `tests` lines in the output). No Python or browser is needed
+on the machine. Attack results are written to `results/`. Stop with `Ctrl+C`; the database
+stays in a Docker volume (`docker compose down -v` deletes it).
+
 ## Run the service
 
 ```
@@ -52,6 +63,7 @@ pytest tests_b             # Module B
 pytest attacks             # Module C attacks
 pytest tests_c             # Module C tools (statistics, log readers)
 pytest tests_e2e           # real Chrome, all three methods (Week 9 gate)
+pytest tests tests_b --cov=app   # coverage of Module A and B (CI requires 80%)
 python -m harness.report   # table of attack results (Module C)
 python -m harness.friction_campaign   # steps and times per method (Module C)
 python -m harness.stuffing_campaign   # 1,000 generated pairs, guesses per hour (Module C)

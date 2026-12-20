@@ -1,0 +1,27 @@
+# docker compose up --build    starts the service and runs the whole test suite (NFR-5)
+services:
+  app:
+    build: .
+    image: seng495-auth
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001
+    ports:
+      - "127.0.0.1:8001:8001"      # reachable from this machine only
+    environment:
+      AUTH_DATABASE_URL: sqlite:////data/app.db
+      AUTH_INSTANCE_DIR: /data
+    volumes:
+      - data:/data
+
+  tests:
+    image: seng495-auth
+    # its own services on loopback inside this container, never the "app" above
+    command: pytest -q -p no:cacheprovider
+    volumes:
+      - ./results:/srv/results
+    depends_on:
+      - app
+    init: true
+    ipc: host                      # Chromium needs more shared memory than the default
+
+volumes:
+  data:

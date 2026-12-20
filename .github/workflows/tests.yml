@@ -14,3 +14,5 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: All tests (pytest.ini lists the folders)
         run: pytest -q
+      - name: Coverage of Module A and B by their unit tests (NFR-6, at least 80%)
+        run: pytest -q tests tests_b --cov=app --cov-report=term-missing --cov-fail-under=80

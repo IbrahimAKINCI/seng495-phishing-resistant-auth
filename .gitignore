@@ -16,6 +16,7 @@ results/evidence/
 # Python
 .venv/
 __pycache__/
+.coverage
 *.pyc
 .pytest_cache/
 
