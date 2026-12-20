@@ -126,3 +126,16 @@ def test_summary_of_1_to_20():
     s = stats.summarize([float(x) for x in range(1, 21)])
     assert (s.n, s.median, s.p95) == (20, 10.5, 19)
     assert s.ci_low <= s.median <= s.ci_high
+
+
+@pytest.mark.parametrize("difference, overlap, meets_rule, is_leak", [
+    (0.04, True, True, False),    # same speed
+    (0.26, False, False, False),  # the CI case of Issue #58: outside the rule, not usable
+    (1.0, False, False, True),    # at the floor with separate intervals: a leak
+    (4.9, True, True, False),     # below 5 ms and overlapping
+    (5.0, True, False, True),     # "less than 5 ms" is not met
+    (-20.0, False, False, True),  # the sign does not matter
+])
+def test_timing_rule(difference, overlap, meets_rule, is_leak):
+    verdict = stats.judge_timing(difference, overlap)
+    assert (verdict.meets_rule, verdict.is_leak) == (meets_rule, is_leak)
