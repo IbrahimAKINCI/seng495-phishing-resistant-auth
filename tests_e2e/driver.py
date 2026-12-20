@@ -6,6 +6,8 @@ import json
 import time
 import uuid
 
+import pyotp
+
 from harness import logs
 
 FRICTION_FILE = "friction.jsonl"
@@ -71,13 +73,13 @@ def login_with_password_and_totp(env):
     return summarize(env, run_id, extra_steps=1)
 
 
-def add_virtual_authenticator(env) -> None:
+def add_virtual_authenticator(env) -> str:
     """Chrome's virtual authenticator (DevTools): a software passkey device that answers
     every prompt at once, so no hardware key is needed."""
     env.cdp.send("WebAuthn.enable")
-    env.cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+    return env.cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
         "protocol": "ctap2", "transport": "internal", "hasResidentKey": True,
-        "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True}})
+        "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True}})["authenticatorId"]
 
 
 def log_out(env) -> None:
@@ -118,4 +120,39 @@ def passkey_login(env) -> str:
 def login_with_passkey(env):
     run_id = passkey_login(env)
     # answering the authenticator prompt (touch, fingerprint or PIN) is a step outside the browser
+    return summarize(env, run_id, extra_steps=1)
+
+
+def open_home_for_enrolment(env) -> str:
+    """Set-up, not measured: a session for env's account (made with a request, not by
+    filling the login page), then the home page under its own run id."""
+    log_out(env)
+    r = env.page.context.request.post(f"{env.service.base_url}/session/login/password",
+                                      data={"username": env.username, "password": env.password})
+    assert r.status == 200, r.text()
+    run_id = new_run_id()
+    env.page.goto(f"{env.service.base_url}/home.html?run={run_id}")
+    env.page.wait_for_selector("#passkey-list li")      # the page has loaded the account
+    return run_id
+
+
+def enrol_totp_in_browser(env):
+    """Measured TOTP enrolment. Two steps happen outside the browser (Section 7.1):
+    scanning the QR code, and opening the app to read the code."""
+    run_id = open_home_for_enrolment(env)
+    page = env.page
+    page.click("#totp-start-btn")
+    page.wait_for_selector("#totp-form:not(.hidden)")
+    page.wait_for_function("document.querySelector('#totp-uri').textContent !== ''")
+    totp = pyotp.TOTP(pyotp.parse_uri(page.text_content("#totp-uri")).secret)   # what scanning gives the app
+    fill(page, "#totp-code", totp.now())
+    page.click("#totp-confirm-btn")
+    return summarize(env, run_id, extra_steps=2)
+
+
+def enrol_passkey_in_browser(env):
+    """Measured passkey enrolment (the virtual authenticator must already be added). One
+    step happens outside the browser: answering the authenticator prompt."""
+    run_id = open_home_for_enrolment(env)
+    env.page.click("#add-passkey-btn")
     return summarize(env, run_id, extra_steps=1)

@@ -1,6 +1,6 @@
 """Set-up for the browser tests. One service (started on this machine, reached by name
-"localhost" because a browser refuses an IP address as WebAuthn RP ID) and one Chromium for
-the whole run. Each test gets its own account and its own browser context (cookies,
+"localhost" because a browser refuses an IP address as WebAuthn RP ID) for the whole run; the
+Chromium fixture is in the root conftest.py. Each test gets its own account and its own browser context (cookies,
 virtual authenticator)."""
 from dataclasses import dataclass
 
@@ -9,7 +9,6 @@ import secrets
 import httpx
 import pyotp
 import pytest
-from playwright.sync_api import sync_playwright
 
 from attacks.conftest import enrol_totp, new_username, register, session_login
 from attacks.server import RunningService, running_service
@@ -29,14 +28,6 @@ class Env:
 def service():
     with running_service(host="localhost") as svc:
         yield svc
-
-
-@pytest.fixture(scope="session")
-def chromium():
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        yield browser
-        browser.close()
 
 
 @pytest.fixture

@@ -8,17 +8,19 @@ methods (password, password + TOTP, passkey). Only the team's own service is tes
 - Statistics code (median, percentile, bootstrap interval) with tests.
 - Readers for the friction log and the server timing log, with a format test.
 - A recorder that saves attack results, and a script that builds a results table from them.
-- Attack tests: replay, brute force and credential stuffing, origin mismatch, account
-  enumeration, session fixation and token reuse.
+- Attack tests: replay, brute force and credential stuffing, origin mismatch, real-time
+  phishing relay, CSRF, fatigue, account enumeration, session fixation and token reuse.
 - A software passkey authenticator for the passkey attacks.
-- A browser harness that counts the login steps of the three methods.
-- A friction campaign: 20 measured logins per method (steps, key presses, time).
+- A browser harness that counts the steps of the three login methods and of TOTP and
+  passkey enrolment.
+- A friction campaign: 20 measured runs per flow (steps, key presses, time), with box plots.
+- A credential stuffing campaign: 1,000 generated pairs per method and guesses per hour.
 
 ## Folders
 
 | Folder | Content |
 | --- | --- |
-| `attacks/` | Attack tests |
+| `attacks/` | Attack tests (and the look-alike site of the phishing test) |
 | `tests_e2e/` | Browser tests of the login flows (shared folder) |
 | `harness/` | Statistics, log readers, result recorder, results table script, software passkey |
 | `tests_c/` | Tests of the Module C tools |
@@ -29,4 +31,23 @@ methods (password, password + TOTP, passkey). Only the team's own service is tes
 pytest attacks tests_c
 python -m harness.report
 python -m harness.friction_campaign
+python -m harness.stuffing_campaign
 ```
+
+The two campaigns are slow scripts and are not part of CI. Their files go to `results/` and
+`docs/`, which are not committed.
+
+## How the timing rule is applied (FR-C9)
+
+The requirement: the median response times for existing and unknown accounts differ by less
+than 5 ms, with overlapping 95% bootstrap intervals.
+
+- The results table records exactly this rule. A run that does not meet it is shown as a
+  finding, with both medians, both intervals and the difference.
+- A test fails only if the difference is 5 ms or more, or the intervals do not overlap and
+  the difference is at least 1 ms.
+
+The reason: on a fast, quiet machine (CI) the intervals become so narrow that medians less
+than 0.3 ms apart do not overlap, so the same code passed in one run and failed in the next.
+A difference that small cannot be read over a network. The 1 ms floor is our own choice, not
+part of the requirement.

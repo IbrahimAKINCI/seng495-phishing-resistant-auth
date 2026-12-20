@@ -78,6 +78,30 @@ def intervals_overlap(a: tuple[float, float], b: tuple[float, float]) -> bool:
     return a[0] <= b[1] and b[0] <= a[1]
 
 
+# FR-C9 timing rule, and the floor used to decide whether a test run fails (Issue #58)
+MAX_MEDIAN_DIFFERENCE_MS = 5.0
+NOISE_FLOOR_MS = 1.0
+
+
+@dataclass(frozen=True)
+class TimingVerdict:
+    difference: float
+    overlap: bool
+    meets_rule: bool   # FR-C9 as written: difference < 5 ms AND the intervals overlap
+    is_leak: bool      # what makes a test fail: >= 5 ms, or no overlap and >= 1 ms
+
+
+def judge_timing(difference: float, overlap: bool) -> TimingVerdict:
+    """On a fast, quiet machine the intervals get so narrow that medians 0.04 ms apart do not
+    overlap, although nobody can use such a difference over a network. So the result table
+    records the FR-C9 rule exactly, and a test fails only on a difference that is at least
+    NOISE_FLOOR_MS (or breaks the 5 ms limit)."""
+    difference = abs(difference)
+    meets = difference < MAX_MEDIAN_DIFFERENCE_MS and overlap
+    leak = difference >= MAX_MEDIAN_DIFFERENCE_MS or (not overlap and difference >= NOISE_FLOOR_MS)
+    return TimingVerdict(difference, overlap, meets, leak)
+
+
 @dataclass(frozen=True)
 class Summary:
     n: int

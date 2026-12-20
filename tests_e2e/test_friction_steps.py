@@ -14,7 +14,8 @@ Steps outside the browser (reading the code, answering the prompt) cannot be see
 client, so the harness adds them (`extra_steps`).
 """
 
-from .driver import login_with_password, login_with_passkey, login_with_password_and_totp, passkey_login
+from .driver import (add_virtual_authenticator, enrol_passkey_in_browser, enrol_totp_in_browser, login_with_password,
+                     login_with_passkey, login_with_password_and_totp, passkey_login)
 
 EXPECTED_STEPS = {"password": 3, "password+totp": 6, "passkey": 2}
 
@@ -50,4 +51,19 @@ def test_passkey_login_takes_two_steps(env):
     run = login_with_passkey(env)
     assert run.method == "passkey"
     assert run.steps == EXPECTED_STEPS["passkey"]
+    assert run.errors == 0 and run.complete
+
+
+def test_totp_enrolment_takes_five_steps(env):
+    # click set up, scan the QR code, open the app, fill the code, click confirm
+    run = enrol_totp_in_browser(env)
+    assert (run.flow, run.steps, run.keystrokes) == ("totp_enrol", 5, 6)
+    assert run.errors == 0 and run.complete
+
+
+def test_passkey_enrolment_takes_two_steps(env):
+    # click "Add passkey" (the name is prefilled), answer the authenticator prompt
+    add_virtual_authenticator(env)
+    run = enrol_passkey_in_browser(env)
+    assert (run.flow, run.steps, run.keystrokes) == ("passkey_enrol", 2, 0)
     assert run.errors == 0 and run.complete
