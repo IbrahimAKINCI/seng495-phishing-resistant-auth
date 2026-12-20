@@ -105,7 +105,7 @@ pull request. The result shows as a green check or a red cross on the pull reque
 | 8 | Passkey login, checked with Chrome's virtual authenticator | Recovery flow and its threat | Origin mismatch test |
 | 9 | Origin check shown in a real browser | Revoked session rejected on every endpoint | First results table |
 | 10 | Rate limiting | Fatigue scenario | Friction measurements; CSRF, fatigue, phishing relay and credential stuffing tests |
-| 11 | Credential management | Recovery hardening | *Server time measurements: to do* |
+| 11 | Credential management | Recovery hardening | Server time measurements (open: #63, #64, #65) |
 
 Open problems are tracked as [GitHub issues](https://github.com/IbrahimAKINCI/seng495-phishing-resistant-auth/issues).
 

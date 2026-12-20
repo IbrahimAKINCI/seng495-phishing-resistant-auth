@@ -98,6 +98,8 @@ def enrol_passkey(env) -> None:
     fill(page, "#password", env.password)
     page.click("#login-btn")
     page.wait_for_url("**/home.html")
+    # the page is usable only when it has its CSRF token; the list is filled after that
+    page.wait_for_selector("#passkey-list li")
     with page.expect_response("**/auth/webauthn/register/verify") as registered:
         page.click("#add-passkey-btn")
     assert registered.value.status == 201, "the passkey was not registered"
