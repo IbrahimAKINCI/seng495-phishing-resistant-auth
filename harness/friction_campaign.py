@@ -1,4 +1,4 @@
-"""Friction of the three login methods and of enrolment (FR-C4, Week 10; Sections 7.1 to 7.3).
+"""Friction of the three login methods and of enrolment (FR-C4, Weeks 10 and 11; Sections 7.1 to 7.3).
 
     python -m harness.friction_campaign            1 warm-up + 20 measured runs per flow
     python -m harness.friction_campaign --runs 3 --out-dir SOME_FOLDER   a short trial run
@@ -6,6 +6,8 @@
 Writes results/friction_campaign.json (every run, the server timing lines, commit,
 parameters, machine), docs/results_friction.md (the tables) and two box plots,
 results/friction_boxplot_login.svg and results/friction_boxplot_enrolment.svg.
+The server processing time of the measured logins (harness/server_time.py) goes to
+docs/results_server_time.md and results/server_time_boxplot.svg.
 All of them come from this script.
 
 A real Chromium is driven against a service started on this machine; passkeys use Chrome's
@@ -31,7 +33,7 @@ from attacks.server import running_service
 from tests_e2e import driver
 from tests_e2e.conftest import Env
 
-from . import boxplot, logs, results, stats
+from . import boxplot, logs, results, server_time, stats
 from .report import commit_label
 
 METHODS = ["password", "password+totp", "passkey"]
@@ -40,6 +42,7 @@ WARM_UP = 1
 PASSWORD_BYTES = 12          # gives a 16 character password, so key presses are the same in every run
 OUT_JSON = Path("results/friction_campaign.json")
 OUT_TABLE = Path("docs/results_friction.md")
+OUT_SERVER_TABLE = Path("docs/results_server_time.md")
 OUT_PLOTS = Path("results")
 ENROLMENTS = {"totp": driver.enrol_totp_in_browser, "passkey": driver.enrol_passkey_in_browser}
 # Steps the browser cannot see (Section 7.1): reading the code in the app, answering the prompt
@@ -62,7 +65,7 @@ def new_account(service, number: int, with_totp: bool):
 
 
 def measure(method: str, runs: int, chromium) -> tuple[list[dict], list[dict]]:
-    """Returns (one record per measured login, server timing lines of those logins)."""
+    """Returns (one record per measured login, the server times of each of those logins)."""
     with running_service(host="localhost") as service:
         context = chromium.new_context()
         page = context.new_page()
@@ -72,20 +75,20 @@ def measure(method: str, runs: int, chromium) -> tuple[list[dict], list[dict]]:
             driver.enrol_passkey(env)
 
         timing_file = service.results_dir / "server_timing.jsonl"
-        records, first_timing_line = [], 0
+        records, server = [], []
         for i in range(-WARM_UP, runs):
             if method == "password+totp" and i > -WARM_UP:
                 # a code is accepted once, so every login uses a new account
                 env.username, env.password, env.totp = new_account(service, i + WARM_UP, True)
             driver.log_out(env)
-            if i == 0:
-                first_timing_line = len(logs.read_jsonl(timing_file))
+            # only the lines written while this login runs: the set-up above also sends requests
+            before = len(logs.read_jsonl(timing_file))
             summary = login(env, method)
             if i >= 0:
                 records.append(asdict(summary))
-        timing = logs.read_jsonl(timing_file)[first_timing_line:]
+                server.append(server_time.one_login(method, logs.read_jsonl(timing_file)[before:]))
         context.close()
-    return records, timing
+    return records, server
 
 
 def login(env: Env, method: str) -> logs.RunSummary:
@@ -205,6 +208,19 @@ def main(argv: list[str] | None = None) -> int:
     out_table.parent.mkdir(parents=True, exist_ok=True)
     out_table.write_text(build_table(data), encoding="utf-8")
     plots = write_plots(data, args.out_dir or OUT_PLOTS)
+    server_table = args.out_dir / OUT_SERVER_TABLE.name if args.out_dir else OUT_SERVER_TABLE
+    meta = data["metadata"]
+    machine = meta["machine"]
+    server_table.write_text(server_time.build_table([
+        f"- Commit: {commit_label(meta)}",
+        f"- Machine: {machine['os']}, {machine['processor']}, {machine['cpu_count']} CPUs, Python {machine['python']}",
+        "- One login at a time.",
+    ], data["server_timing"]), encoding="utf-8")
+    plots.append(server_table)
+    server_plot = (args.out_dir or OUT_PLOTS) / "server_time_boxplot.svg"
+    server_plot.write_text(boxplot.svg("Server processing time of a login", {
+        m: server_time.totals(v) for m, v in data["server_timing"].items()}), encoding="utf-8")
+    plots.append(server_plot)
     print("Wrote " + ", ".join(map(str, [out_json, out_table, *plots])))
     if data["metadata"]["dirty"]:
         print("Warning: uncommitted changes, so these results cannot be reproduced from the commit named in them.")
