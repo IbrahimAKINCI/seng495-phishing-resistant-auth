@@ -1,0 +1,16 @@
+# Local files that must not go into the image
+.venv
+**/__pycache__
+.pytest_cache
+.coverage
+.env
+*.db
+*.sqlite*
+instance
+results
+docs
+CLAUDE.md
+progressReport.txt
+**/*.docx
+**/*.pdf
+.~lock.*
