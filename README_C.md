@@ -14,6 +14,7 @@ methods (password, password + TOTP, passkey). Only the team's own service is tes
 - A browser harness that counts the steps of the three login methods and of TOTP and
   passkey enrolment.
 - A friction campaign: 20 measured runs per flow (steps, key presses, time), with box plots.
+- Server processing time of a login per method (median, 95th percentile, NFR-4).
 - A credential stuffing campaign: 1,000 generated pairs per method and guesses per hour.
 
 ## Folders
