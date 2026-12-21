@@ -176,9 +176,18 @@ def write_plots(data: dict, folder: Path) -> list[Path]:
     for group, title in (("methods", "Login time"), ("enrolment", "Enrolment time")):
         samples = {name: [r["elapsed_ms"] for r in records if r["complete"]] for name, records in data[group].items()}
         path = folder / f"friction_boxplot_{'login' if group == 'methods' else group}.svg"
-        path.write_text(boxplot.svg(f"{title} (automated browser)", samples), encoding="utf-8")
+        path.write_text(boxplot.svg(f"{title} (automated browser)", samples,
+                                    notes=provenance(data["metadata"])), encoding="utf-8")
         paths.append(path)
     return paths
+
+
+def provenance(meta: dict) -> list[str]:
+    """Commit, machine and parameters of a run (NFR-5), as plain lines for tables and plots."""
+    machine = meta["machine"]
+    return [f"Commit: {commit_label(meta)}",
+            f"Machine: {machine['os']}, {machine['processor']}, {machine['cpu_count']} CPUs, Python {machine['python']}",
+            f"Parameters: {meta['parameters']}"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -210,16 +219,14 @@ def main(argv: list[str] | None = None) -> int:
     plots = write_plots(data, args.out_dir or OUT_PLOTS)
     server_table = args.out_dir / OUT_SERVER_TABLE.name if args.out_dir else OUT_SERVER_TABLE
     meta = data["metadata"]
-    machine = meta["machine"]
-    server_table.write_text(server_time.build_table([
-        f"- Commit: {commit_label(meta)}",
-        f"- Machine: {machine['os']}, {machine['processor']}, {machine['cpu_count']} CPUs, Python {machine['python']}",
-        "- One login at a time.",
-    ], data["server_timing"]), encoding="utf-8")
+    server_table.write_text(server_time.build_table(
+        [f"- {line}" for line in provenance(meta)] + ["- One login at a time."],
+        data["server_timing"]), encoding="utf-8")
     plots.append(server_table)
     server_plot = (args.out_dir or OUT_PLOTS) / "server_time_boxplot.svg"
     server_plot.write_text(boxplot.svg("Server processing time of a login", {
-        m: server_time.totals(v) for m, v in data["server_timing"].items()}), encoding="utf-8")
+        m: server_time.totals(v) for m, v in data["server_timing"].items()},
+        notes=provenance(data["metadata"])), encoding="utf-8")
     plots.append(server_plot)
     print("Wrote " + ", ".join(map(str, [out_json, out_table, *plots])))
     if data["metadata"]["dirty"]:

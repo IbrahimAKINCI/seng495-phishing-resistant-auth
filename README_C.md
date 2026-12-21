@@ -33,10 +33,19 @@ pytest attacks tests_c
 python -m harness.report
 python -m harness.friction_campaign
 python -m harness.stuffing_campaign
+python -m harness.server_time_repeat
 ```
 
-The two campaigns are slow scripts and are not part of CI. Their files go to `results/` and
+The campaigns are slow scripts and are not part of CI. Their files go to `results/` and
 `docs/`, which are not committed.
+
+## Server time between repeated campaigns
+
+`harness.server_time_repeat` repeats the server time measurement (5 times by default) and
+shows how far the medians move between campaigns. Two methods are called different only if
+the 95% intervals are separate and the same method is faster in every repeat. Run it with
+other programs closed. Every result file, and every box plot (in its `<desc>` and under the
+plot), carries the commit, machine and parameters.
 
 ## How the timing rule is applied (FR-C9)
 
