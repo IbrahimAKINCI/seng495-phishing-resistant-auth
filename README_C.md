@@ -34,6 +34,7 @@ python -m harness.report
 python -m harness.friction_campaign
 python -m harness.stuffing_campaign
 python -m harness.server_time_repeat
+python -m harness.compare
 ```
 
 The campaigns are slow scripts and are not part of CI. Their files go to `results/` and
@@ -46,6 +47,14 @@ shows how far the medians move between campaigns. Two methods are called differe
 the 95% intervals are separate and the same method is faster in every repeat. Run it with
 other programs closed. Every result file, and every box plot (in its `<desc>` and under the
 plot), carries the commit, machine and parameters.
+
+## Comparison table (Week 12)
+
+`harness.compare` reads the raw results of the attack suite, the friction campaign and the
+server time repeats, and writes one table: attack outcome per method next to steps, key
+presses, login time and server time. Attack counts use only the attacks tested on all three
+methods. It names the commit of each source and warns when they differ, so run the three
+sources on one commit before the table goes into a report.
 
 ## How the timing rule is applied (FR-C9)
 
