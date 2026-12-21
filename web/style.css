@@ -1,18 +1,27 @@
+/* Colours are variables. Dark is the default; theme.js sets data-theme="light" when the user picks it. */
+:root { color-scheme: dark; --text: #e6e6e6; --bg: #121212; --panel: #1e1e1e; --border: #3a3a3a; --input-border: #5a5a5a;
+  --button-bg: #e6e6e6; --button-text: #121212; --secondary-bg: #1e1e1e; --secondary-text: #e6e6e6;
+  --error: #ff6b81; --ok: #5fd37b; --muted: #a0a0a0; --code-bg: #2a2a2a; --link: #8ab4f8; }
+:root[data-theme="light"] { color-scheme: light; --text: #222; --bg: #fafafa; --panel: #fff; --border: #ddd; --input-border: #bbb;
+  --button-bg: #333; --button-text: #fff; --secondary-bg: #fff; --secondary-text: #333;
+  --error: #b00020; --ok: #1b6e2d; --muted: #666; --code-bg: #eee; --link: #1a55c4; }
 * { box-sizing: border-box; }
-body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fafafa; }
+body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: var(--text); background: var(--bg); }
 h1 { font-size: 1.4rem; }
-h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid #ddd; padding-bottom: .3rem; }
-form, .box { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid var(--border); padding-bottom: .3rem; }
+form, .box { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
 label { display: block; margin: .5rem 0 .2rem; font-size: .9rem; }
-input { width: 100%; padding: .5rem; border: 1px solid #bbb; border-radius: 4px; font-size: 1rem; }
-button { margin-top: .8rem; padding: .5rem 1rem; border: 1px solid #333; background: #333; color: #fff; border-radius: 4px; cursor: pointer; font-size: .95rem; }
-button.secondary { background: #fff; color: #333; }
+input { width: 100%; padding: .5rem; border: 1px solid var(--input-border); border-radius: 4px; font-size: 1rem; background: var(--panel); color: var(--text); }
+button { margin-top: .8rem; padding: .5rem 1rem; border: 1px solid var(--button-bg); background: var(--button-bg); color: var(--button-text); border-radius: 4px; cursor: pointer; font-size: .95rem; }
+button.secondary { background: var(--secondary-bg); color: var(--secondary-text); border-color: var(--secondary-text); }
 button.small { margin: 0 0 0 .4rem; padding: .2rem .6rem; font-size: .8rem; }
-.error { color: #b00020; min-height: 1.2em; }
-.ok { color: #1b6e2d; }
+.error { color: var(--error); min-height: 1.2em; }
+.ok { color: var(--ok); }
 .hidden { display: none; }
 ul { padding-left: 1.2rem; }
 li { margin: .3rem 0; }
-code { background: #eee; padding: .1rem .3rem; border-radius: 3px; word-break: break-all; }
-.muted { color: #666; font-size: .85rem; }
+code { background: var(--code-bg); padding: .1rem .3rem; border-radius: 3px; word-break: break-all; }
+.muted { color: var(--muted); font-size: .85rem; }
 nav a { margin-right: 1rem; }
+a { color: var(--link); }
+#theme-toggle { position: fixed; top: .6rem; right: .6rem; margin: 0; z-index: 10; }
