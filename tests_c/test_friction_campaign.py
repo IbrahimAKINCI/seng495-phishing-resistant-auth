@@ -34,3 +34,13 @@ def test_methods_differ_only_when_the_intervals_do_not_overlap():
                               "passkey": [run(2, 0, 100.0)] * 3}))
     assert "- password and password+totp: different" in table
     assert "- password and passkey: not shown to differ" in table
+
+
+def test_provenance_names_commit_machine_and_parameters():
+    from harness.friction_campaign import provenance
+    meta = data({})["metadata"]
+    meta["machine"]["processor"] = "TestCPU"
+    lines = provenance(meta)
+    assert lines[0] == "Commit: abcdef1"
+    assert "TestCPU" in lines[1]
+    assert lines[2] == "Parameters: {'runs': 3}"
