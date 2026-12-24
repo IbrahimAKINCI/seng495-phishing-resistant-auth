@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.auth import service as auth
 from app.auth.db import get_db
+from app.auth.policy import current_policy
 from app.auth.router import Credentials, PasskeyLoginVerify, TotpLogin
 
 from . import config, fatigue, service
@@ -82,7 +83,32 @@ def me(s: Session = Depends(current_session), db: DbSession = Depends(get_db)):
         "session_id": s.public_id,
         "idle_timeout_seconds": config.IDLE_TIMEOUT,
         "expires_at": s.created_at + config.ABSOLUTE_TIMEOUT,
+        "setup_required": setup_required(user),
     }
+
+
+def setup_required(user) -> list[str]:
+    """Issue #50: what the user must add before this session ends, because none of their
+    credentials can log in under the current policy. Empty when they can log in again.
+    After a recovery the account has only a password, which `passkey_with_fallback` and
+    `passkey_only` do not accept on its own; the home page asks the user to add one of
+    these during the session the recovery gave them."""
+    policy = current_policy()
+    has_password = user.password_hash is not None
+    has_totp = user.totp is not None and user.totp.active
+    can_log_in = (
+        (has_password and not has_totp and policy.allows("login", "password"))
+        or (has_password and has_totp and policy.allows("login", "password+totp"))
+        or (bool(user.passkeys) and policy.allows("login", "passkey"))
+    )
+    if can_log_in:
+        return []
+    options = []
+    if policy.allows("login", "passkey"):
+        options.append("passkey")
+    if has_password and policy.allows("login", "password+totp"):
+        options.append("totp")
+    return options
 
 
 @router.get("/list")
