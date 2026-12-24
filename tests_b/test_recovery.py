@@ -51,9 +51,10 @@ def test_wrong_code_and_unknown_user_look_the_same(app):
     assert a.status_code == b.status_code == 400 and a.json() == b.json()
 
 
-def test_wrong_codes_are_rate_limited(app):
+def test_wrong_codes_are_rate_limited_per_address(app):
+    # Issue #48: the limit is per address (20 in 15 minutes), not per name
     _, codes = setup_codes(app)
-    for _ in range(auth_config.RATE_MAX_FAILURES_ACCOUNT):
+    for _ in range(auth_config.RATE_MAX_FAILURES_IP):
         assert start(app, "AAAA-BBBB-CCCC").status_code == 400
     assert start(app, codes[0]).status_code == 429
 
@@ -232,3 +233,69 @@ def test_recovery_start_runs_the_same_queries_for_unknown_names(app):
     finally:
         event.remove(engine, "before_cursor_execute", count)
     assert existing == unknown
+
+
+
+# ---------- Issues #47, #48, #49 ----------
+
+def test_a_stranger_cannot_block_the_owners_recovery(app):
+    """Issue #48: wrong codes for a name from one address do not block the owner, who
+    comes from another address."""
+    from app.auth.db import SessionLocal
+    from app.auth.errors import AuthError
+    from app.recovery import service
+
+    _, codes = setup_codes(app)
+    with SessionLocal() as db:
+        for _ in range(auth_config.RATE_MAX_FAILURES_ACCOUNT + 1):
+            try:
+                service.start(db, "alice", "AAAA-BBBB-CCCC", ip="203.0.113.9")
+            except AuthError:
+                pass
+        recovery_id, token, _ = service.start(db, "alice", codes[0], ip="198.51.100.7")
+    assert recovery_id and token
+
+
+def test_a_code_sent_many_times_at_once_starts_one_recovery(app):
+    """Issue #47: requests that arrive together cannot all use one code."""
+    import threading
+
+    from app.auth.db import SessionLocal
+    from app.auth.errors import AuthError
+    from app.recovery import service
+    from app.recovery.models import RecoveryRequest
+
+    _, codes = setup_codes(app)
+    barrier, accepted, lock = threading.Barrier(10), [], threading.Lock()
+
+    def attempt(i):
+        with SessionLocal() as db:
+            barrier.wait()
+            try:
+                service.start(db, "alice", codes[0], ip=f"192.0.2.{i}")
+                with lock:
+                    accepted.append(i)
+            except AuthError:
+                pass
+
+    threads = [threading.Thread(target=attempt, args=(i,)) for i in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    with SessionLocal() as db:
+        pending = db.query(RecoveryRequest).filter_by(status="pending").count()
+    assert len(accepted) == 1 and pending == 1
+
+
+def test_completing_ends_the_remaining_codes(app):
+    """Issue #49: if the codes were stolen, the thief cannot start again with the next one."""
+    _, codes = setup_codes(app)
+    rec = start(app, codes[0]).json()
+    clock.advance(WAITING_PERIOD + 1)
+    recovered = new_browser(app)
+    body = {"recovery_id": rec["recovery_id"], "token": rec["token"], "new_password": NEW_PASSWORD}
+    assert recovered.post("/recovery/complete", json=body).status_code == 200
+    assert start(app, codes[1]).status_code == 400
+    assert recovered.get("/recovery/status").json()["codes_left"] == 0
+    assert any("create new ones" in n["message"] for n in recovered.get("/recovery/notifications").json())
