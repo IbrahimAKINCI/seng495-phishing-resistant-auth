@@ -87,13 +87,15 @@ def login_password(db: Session, username: str, password: str, ip: str) -> AuthRe
     # before the password is checked, so a right and a wrong password get the same answer.
     if not (policy.allows("login", "password") or policy.allows("login", "password+totp")):
         raise AuthError(403, POLICY_REFUSED)
-    if ratelimit.is_blocked(db, username, ip):
+    # Issue #41: the attempt is recorded before the password is checked (see claim_attempt);
+    # it stays as the failure unless the login gets past the password.
+    attempt = ratelimit.claim_attempt(db, username, ip)
+    if attempt is None:
         raise too_many()
 
     user = _find_user(db, username)
     ok = passwords.verify_password(user.password_hash if user else None, password or "")
     if not ok:
-        ratelimit.record_failure(db, username, ip)
         raise login_failed()
 
     if passwords.needs_rehash(user.password_hash):
@@ -107,8 +109,9 @@ def login_password(db: Session, username: str, password: str, ip: str) -> AuthRe
         # (for example a password-only account under passkey_with_fallback). Answer and
         # count it exactly like a wrong password, so neither the response nor the point
         # where the account gets blocked tells an attacker the password was correct.
-        ratelimit.record_failure(db, username, ip)
-        raise login_failed()
+        raise login_failed()  # the claimed attempt stays as the failure
+
+    ratelimit.release_attempt(db, attempt)
 
     if has_totp:
         pending = Challenge(
@@ -130,16 +133,19 @@ def login_totp(db: Session, pending_id: str, code: str, ip: str) -> AuthResult:
     if pending is None or pending.ceremony != "totp_pending" or pending.used or clock.now() > pending.expires_at:
         raise login_failed()
     user = db.get(User, pending.user_id)
-    if ratelimit.is_blocked(db, user.username, ip):
+    # Issue #41: as for passwords, codes sent together cannot get past the limit
+    attempt = ratelimit.claim_attempt(db, user.username, ip)
+    if attempt is None:
         raise too_many()
     secret_row = user.totp
     if secret_row is None or not secret_row.active:
+        ratelimit.release_attempt(db, attempt)
         raise login_failed()
 
     step = totp.match_step(totp.decrypt_secret(secret_row.secret_encrypted), (code or "").strip(), clock.now(), secret_row.last_used_step)
     if step is None:
-        ratelimit.record_failure(db, user.username, ip)
-        raise login_failed()
+        raise login_failed()  # the claimed attempt stays as the failure
+    ratelimit.release_attempt(db, attempt)
 
     # Same race as the passkey challenge (issue #7): record the code's step and use up the
     # pending login in single UPDATEs, so two requests sent together cannot both succeed.

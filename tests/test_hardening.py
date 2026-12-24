@@ -138,3 +138,62 @@ def test_request_limits_do_not_count_towards_login_blocks(client):
     for _ in range(config.PASSKEY_OPTIONS_MAX_PER_IP):
         client.post("/auth/webauthn/login/options", json={})
     assert password_login(client, "alice", PASSWORD).status_code == 200
+
+
+# ---------- Issue #41: guesses sent together cannot get past the account limit ----------
+
+def _parallel_logins(n, attempt):
+    import threading
+
+    barrier, results, lock = threading.Barrier(n), [], threading.Lock()
+
+    def run(i):
+        barrier.wait()
+        outcome = attempt(i)
+        with lock:
+            results.append(outcome)
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def _service_login(username, password, ip):
+    from app.auth.db import SessionLocal
+    from app.auth.errors import AuthError
+
+    with SessionLocal() as db:
+        try:
+            service.login_password(db, username, password, ip)
+            return 200
+        except AuthError as e:
+            return e.status
+
+
+def test_parallel_wrong_passwords_verify_at_most_the_limit(client):
+    register(client, "alice")
+    results = _parallel_logins(30, lambda i: _service_login("alice", f"wrong guess number {i:02d}", f"198.51.100.{i}"))
+    verified = results.count(401)
+    assert verified <= config.RATE_MAX_FAILURES_ACCOUNT, results
+    assert results.count(429) == 30 - verified
+
+
+def test_parallel_guesses_from_one_address_verify_at_most_the_address_limit(client):
+    # 30 guesses spread over 15 accounts (2 each, under the account limit) from one address
+    for i in range(15):
+        register(client, f"user{i:02d}")
+    results = _parallel_logins(30, lambda i: _service_login(f"user{i % 15:02d}", f"wrong guess number {i:02d}", "203.0.113.5"))
+    assert results.count(401) <= config.RATE_MAX_FAILURES_IP, results
+
+
+def test_a_successful_login_does_not_count_as_a_failure(client):
+    from app.auth import ratelimit
+
+    register(client, "alice")
+    for _ in range(config.RATE_MAX_FAILURES_ACCOUNT + 2):
+        assert _service_login("alice", PASSWORD, "198.51.100.1") == 200
+    with SessionLocal() as db:
+        assert ratelimit.failure_count(db, "alice") == 0

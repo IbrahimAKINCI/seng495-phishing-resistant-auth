@@ -11,11 +11,12 @@ from .clock import clock
 from .models import FailedAttempt, RequestEvent
 
 
-def _blocked(db: Session, column, value: str, limit: int, now: float) -> bool:
+def _blocked(db: Session, column, value: str, limit: int, now: float, before_id: int | None = None) -> bool:
     since = now - config.RATE_WINDOW_SECONDS - config.RATE_BLOCK_SECONDS
-    times = db.scalars(
-        select(FailedAttempt.at).where(column == value, FailedAttempt.at >= since).order_by(FailedAttempt.at)
-    ).all()
+    query = select(FailedAttempt.at).where(column == value, FailedAttempt.at >= since)
+    if before_id is not None:
+        query = query.where(FailedAttempt.id < before_id)
+    times = db.scalars(query.order_by(FailedAttempt.at)).all()
     # Find a run of `limit` failures inside one window whose block is still running
     for i in range(len(times) - limit + 1):
         first, last = times[i], times[i + limit - 1]
@@ -42,6 +43,35 @@ def record_failure(db: Session, username: str, ip: str) -> None:
     db.add(FailedAttempt(username=username.lower(), ip=ip, at=clock.now()))
     # keep the table small
     db.execute(delete(FailedAttempt).where(FailedAttempt.at < clock.now() - 24 * 3600))
+    db.commit()
+
+
+def claim_attempt(db: Session, username: str, ip: str) -> int | None:
+    """Issue #41: records a login attempt BEFORE its password or code is checked, and
+    returns its id, or None when the account or address is blocked.
+
+    Checking the limit first and recording the failure after the slow Argon2id check let
+    requests that arrive together all pass the check (19 of 30 were verified). Now every
+    attempt is written first, counts as a failure until it is released, and is judged only
+    against the attempts written before it. The database writes one attempt at a time, so
+    attempts sent together get distinct places in that order and at most the limit pass.
+    A refused attempt is removed again, so it does not count (as before)."""
+    username = username.lower()
+    now = clock.now()
+    db.execute(delete(FailedAttempt).where(FailedAttempt.at < now - 24 * 3600))  # keep the table small
+    row = FailedAttempt(username=username, ip=ip, at=now)
+    db.add(row)
+    db.commit()
+    if _blocked(db, FailedAttempt.username, username, config.RATE_MAX_FAILURES_ACCOUNT, now, before_id=row.id) or \
+            _blocked(db, FailedAttempt.ip, ip, config.RATE_MAX_FAILURES_IP, now, before_id=row.id):
+        release_attempt(db, row.id)
+        return None
+    return row.id
+
+
+def release_attempt(db: Session, attempt_id: int) -> None:
+    """The attempt succeeded (or ended for a reason that is not a guess): it is not a failure."""
+    db.execute(delete(FailedAttempt).where(FailedAttempt.id == attempt_id))
     db.commit()
 
 
