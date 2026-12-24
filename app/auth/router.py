@@ -10,6 +10,7 @@ import time
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -51,6 +52,11 @@ class PasskeyLoginVerify(BaseModel):
     credential: dict
 
 
+class ChangePassword(BaseModel):
+    current_password: str | None = Field(default=None, max_length=256)
+    new_password: str = Field(max_length=256)
+
+
 class Rename(BaseModel):
     name: str = Field(max_length=64)
 
@@ -78,6 +84,14 @@ def _result(result, started: float) -> dict:
 
 def auth_error_handler(_request: Request, exc: AuthError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content={"detail": exc.message})
+
+
+def validation_error_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Issue #44: FastAPI's own 422 answer repeats the rejected value (`input`), so a too
+    long password, code or token came back in the response body. This answer keeps where
+    and why a field was refused, but never what was sent."""
+    errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 # ---------- registration and login ----------
@@ -163,4 +177,13 @@ def delete_password(user_id: int = Depends(get_current_user_id), db: Session = D
 @router.delete("/credentials/totp")
 def delete_totp(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     service.delete_totp(db, service.get_user(db, user_id))
+    return {"ok": True}
+
+
+@router.post("/credentials/password")
+def change_password(body: ChangePassword, request: Request, user_id: int = Depends(get_current_user_id),
+                    db: Session = Depends(get_db)):
+    """Issue #42: change the password (the current one is needed), or set one again after
+    removing it."""
+    service.change_password(db, service.get_user(db, user_id), body.current_password, body.new_password, _ip(request))
     return {"ok": True}

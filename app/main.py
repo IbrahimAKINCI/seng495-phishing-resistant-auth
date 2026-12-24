@@ -9,12 +9,13 @@ Run locally with:
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
 from app.auth.db import init_db
 from app.auth.deps import get_current_user_id
 from app.auth.errors import AuthError
-from app.auth.router import auth_error_handler
+from app.auth.router import auth_error_handler, validation_error_handler
 from app.auth.router import router as auth_router
 from app.friction import models as _friction_models  # noqa: F401  (registers the table)
 from app.friction.logs import ServerTimingMiddleware
@@ -37,6 +38,7 @@ def create_app(dev_user_header: bool = False) -> FastAPI:
     )
     init_db()
     app.add_exception_handler(AuthError, auth_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)  # Issue #44
     app.add_middleware(ServerTimingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)  # Issue #35
 

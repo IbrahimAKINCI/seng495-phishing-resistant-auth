@@ -47,7 +47,7 @@ def register(db: Session, username: str, password: str, ip: str = "unknown") -> 
     username = (username or "").strip().lower()
     # Format errors are answered at once: the rules are public, so this reveals nothing
     # about which accounts exist.
-    if not USERNAME_RE.match(username) or passwords.check_password_rules(password or ""):
+    if not USERNAME_RE.match(username) or passwords.check_password_rules(password or "", username):
         db.commit()
         raise AuthError(400, REGISTRATION_FAILED)
     taken = db.scalar(select(User).where(User.username == username)) is not None
@@ -284,6 +284,24 @@ def delete_password(db: Session, user: User) -> None:
         db.delete(user.totp)
     db.commit()
     db.refresh(user)
+
+
+def change_password(db: Session, user: User, current_password: str | None, new_password: str, ip: str) -> None:
+    """Issue #42 (ASVS Level 2, NFR-3): a logged-in user changes the password, or sets one
+    again after removing it. With a password set, the current one must be given; a wrong
+    one counts as a failed login (FR-A7), so this route cannot be used to guess it."""
+    if user.password_hash is not None:
+        attempt = ratelimit.claim_attempt(db, user.username, ip)
+        if attempt is None:
+            raise too_many()
+        if not passwords.verify_password(user.password_hash, current_password or ""):
+            raise AuthError(400, "The current password is not correct.")  # the attempt stays as a failure
+        ratelimit.release_attempt(db, attempt)
+    problem = passwords.check_password_rules(new_password or "", user.username)
+    if problem:
+        raise AuthError(400, problem)
+    user.password_hash = passwords.hash_password(new_password)
+    db.commit()
 
 
 def delete_totp(db: Session, user: User) -> None:

@@ -177,6 +177,7 @@ PROTECTED = [
     ("POST", "/auth/webauthn/register/options"), ("POST", "/auth/webauthn/register/verify"),
     ("PATCH", "/auth/credentials/passkeys/1"), ("DELETE", "/auth/credentials/passkeys/1"),
     ("DELETE", "/auth/credentials/password"), ("DELETE", "/auth/credentials/totp"),
+    ("POST", "/auth/credentials/password"),
     ("POST", "/recovery/codes"), ("GET", "/recovery/status"), ("POST", "/recovery/cancel/x"),
     ("GET", "/recovery/notifications"), ("GET", "/session/unfinished-logins"),
 ]
@@ -194,7 +195,8 @@ def test_revoked_session_is_rejected_on_every_protected_endpoint(app):
     replay.headers["X-CSRF-Token"] = csrf
     bodies = {"/auth/totp/enroll/confirm": {"code": "123456"},
               "/auth/webauthn/register/verify": {"challenge_id": "x", "credential": {}},
-              "/auth/credentials/passkeys/1": {"name": "x"}}
+              "/auth/credentials/passkeys/1": {"name": "x"},
+              "/auth/credentials/password": {"new_password": "x"}}
     for method, path in PROTECTED:
         r = replay.request(method, path, json=bodies.get(path))
         assert r.status_code == 401, f"{method} {path} returned {r.status_code}"

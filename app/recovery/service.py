@@ -138,10 +138,11 @@ def complete(db: DbSession, recovery_id: str, token: str, new_password: str) -> 
         req.status = "expired"
         db.commit()
         raise AuthError(400, RECOVERY_FAILED)
-    if passwords.check_password_rules(new_password or ""):
-        raise AuthError(400, passwords.check_password_rules(new_password or ""))
-
     user = db.get(User, req.user_id)
+    problem = passwords.check_password_rules(new_password or "", user.username)  # Issue #43
+    if problem:
+        raise AuthError(400, problem)
+
     sessions.revoke_all(db, user.id)        # every old session ends
     user.password_hash = passwords.hash_password(new_password)
     if user.totp is not None:               # the lost phone's TOTP goes
