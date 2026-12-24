@@ -16,6 +16,7 @@ Wrong codes are already limited by FR-A7."""
 from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, func, select, update
 from sqlalchemy.orm import Mapped, Session as DbSession, mapped_column
 
+from app.auth import hooks
 from app.auth.clock import clock
 from app.auth.db import Base
 from app.auth.models import Challenge
@@ -77,3 +78,9 @@ def complete(db: DbSession, pending_id: str) -> None:
 def unfinished_for(db: DbSession, user_id: int) -> list[LoginPrompt]:
     return db.scalars(select(LoginPrompt).where(*_unfinished(user_id, clock.now() - SHOWN_FOR))
                       .order_by(LoginPrompt.at.desc())).all()
+
+
+# Issue #46: Module A's /auth/login/* routes report their TOTP prompts here too, so the
+# owner is told whichever login route an attacker uses.
+hooks.on_totp_prompt.append(record_prompt)
+hooks.on_totp_complete.append(complete)
