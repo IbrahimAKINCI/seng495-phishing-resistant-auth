@@ -119,10 +119,19 @@ Open problems are tracked as [GitHub issues](https://github.com/IbrahimAKINCI/se
   completed for 24 more hours (`COMPLETE_WINDOW`), then it is marked `expired`.
 - **One recovery at a time (Issue #34).** Completing a recovery cancels every other pending
   request of that account, so a code stolen earlier cannot be used afterwards.
+- **Recovery limits and codes (Issues #47, #48, #49).** A code is claimed with one atomic
+  update, so it starts one recovery even when sent many times at once. Wrong codes are
+  limited per address (20 in 15 minutes), not per name, so a stranger cannot block the
+  owner's recovery; with about 60 bits per code, guessing from one address is hopeless.
+  Completing a recovery also ends the remaining codes; the user creates new ones.
+- **Recovery under strict policies (Issue #50).** After a recovery the account has only a
+  password. When the policy does not accept that on its own, `/session/me` lists what to
+  add (`setup_required`: passkey or TOTP) and the home page asks for it during the
+  session the recovery gave.
 - **Fatigue scenario (week 10).** None of the methods has a push approval, so repeated
   logins cannot wear the user down; the risk is that the owner never learns the password is
   known. Every correct password that ends in a TOTP prompt is recorded
-  (`app/sessions/fatigue.py`). Three unfinished prompts within 10 minutes send the owner one
+  (`app/sessions/fatigue.py`), through either login route (Issue #46). Three unfinished prompts within 10 minutes send the owner one
   notification for that burst, and the home page lists unfinished sign-ins of the last 24
   hours with time and address. Nothing is blocked, so knowing the password is not enough to
   lock the owner out.

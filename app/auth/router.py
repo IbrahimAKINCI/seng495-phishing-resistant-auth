@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import service
+from . import hooks, service
 from .db import get_db
 from .deps import get_current_user_id
 from .errors import AuthError
@@ -91,13 +91,20 @@ def register(body: Credentials, request: Request, db: Session = Depends(get_db))
 @router.post("/login/password")
 def login_password(body: Credentials, request: Request, db: Session = Depends(get_db)):
     started = time.perf_counter()
-    return _result(service.login_password(db, body.username, body.password, _ip(request)), started)
+    result = service.login_password(db, body.username, body.password, _ip(request))
+    if isinstance(result, service.TotpRequired):
+        for fn in hooks.on_totp_prompt:  # Issue #46: the fatigue detection sees this route too
+            fn(db, result.pending_id, _ip(request))
+    return _result(result, started)
 
 
 @router.post("/login/totp")
 def login_totp(body: TotpLogin, request: Request, db: Session = Depends(get_db)):
     started = time.perf_counter()
-    return _result(service.login_totp(db, body.pending_id, body.code, _ip(request)), started)
+    result = service.login_totp(db, body.pending_id, body.code, _ip(request))
+    for fn in hooks.on_totp_complete:
+        fn(db, body.pending_id)
+    return _result(result, started)
 
 
 @router.post("/webauthn/login/options")

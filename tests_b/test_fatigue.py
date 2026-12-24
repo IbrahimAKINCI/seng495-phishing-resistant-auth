@@ -74,3 +74,27 @@ def test_a_later_burst_alerts_again(app):
     clock.advance(FATIGUE_WINDOW + 1)
     attack(app, attempts=FATIGUE_THRESHOLD)
     assert len(alerts(owner)) == 2
+
+
+def test_module_a_login_route_is_seen_too(app):
+    """Issue #46: Module A's /auth/login/password also ends in a TOTP prompt, and the owner
+    must be told about it just the same."""
+    owner, _ = owner_with_totp(app)
+    attacker = new_browser(app)
+    for _ in range(FATIGUE_THRESHOLD):
+        r = attacker.post("/auth/login/password", json={"username": "alice", "password": PASSWORD})
+        assert r.json()["status"] == "totp_required"
+        clock.advance(29)
+    assert len(alerts(owner)) == 1
+    assert len(owner.get("/session/unfinished-logins").json()) == FATIGUE_THRESHOLD
+
+
+def test_finishing_through_module_a_counts_as_the_owners_login(app):
+    owner, totp = owner_with_totp(app)
+    device = new_browser(app)
+    for _ in range(FATIGUE_THRESHOLD):
+        r = device.post("/auth/login/password", json={"username": "alice", "password": PASSWORD})
+        assert device.post("/auth/login/totp", json={"pending_id": r.json()["pending_id"],
+                                                     "code": totp.at(clock.now())}).status_code == 200
+        clock.advance(31)
+    assert alerts(owner) == []

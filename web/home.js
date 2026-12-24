@@ -16,6 +16,14 @@ async function refresh() {
   $("welcome").textContent = `Welcome, ${me.username}`;
   $("session-info").textContent = `Logged in with ${me.methods.join(" + ")}. Session ends after 30 minutes without activity, and at the latest ${fmtTime(me.expires_at)}.`;
 
+  // Issue #50: none of the user's credentials can log in under the current policy
+  // (after a recovery, for example). Ask them to add one before this session ends.
+  const need = { passkey: "a passkey", totp: "an authenticator app (TOTP)" };
+  show("setup-box", me.setup_required.length > 0);
+  $("setup-text").textContent = me.setup_required.length
+    ? `Before you log out, add ${me.setup_required.map((m) => need[m]).join(" or ")} below. The login policy does not accept your password on its own, so without it you cannot log in again.`
+    : "";
+
   const creds = await api("/auth/credentials");
   const pl = $("passkey-list"); pl.innerHTML = "";
   if (!creds.passkeys.length) pl.appendChild(li("No passkeys yet."));

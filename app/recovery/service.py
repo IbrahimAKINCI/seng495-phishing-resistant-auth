@@ -10,7 +10,12 @@ recovery code. The hardening (Week 11 task) limits the damage:
   or stolen device, Issue #14) and needs a new password;
 - completing recovery cancels every other pending request of the account (Issue #34);
 - a request can be completed only within 24 hours after the wait ends (Issue #12);
-- wrong codes count towards a rate limit, like failed logins.
+- completing recovery ends the remaining recovery codes too (Issue #49);
+- a code is claimed with one atomic update, so it works once even when requests
+  arrive together (Issue #47);
+- wrong codes count towards the per-address limit only (Issue #48): a per-name limit
+  let anyone who knows a username block the owner's recovery, and a code has about
+  60 bits, so guessing from one address is hopeless anyway.
 """
 import hashlib
 import hmac
@@ -18,7 +23,7 @@ import json
 import secrets
 import time
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from app.auth import config as auth_config
@@ -79,8 +84,9 @@ def codes_left(db: DbSession, user_id: int) -> int:
 def start(db: DbSession, username: str, code: str, ip: str) -> tuple[str, str, float]:
     """Returns (recovery id, secret token, ready_at). Same error for unknown users and wrong codes."""
     username = (username or "").strip().lower()
-    key = f"recovery:{username}"
-    if ratelimit.is_blocked(db, key, ip):
+    # Issue #48: only the address is limited, not the name (see the module docstring)
+    key = "(recovery)"
+    if ratelimit.is_ip_blocked(db, ip):
         raise too_many()
     user = db.scalar(select(User).where(User.username == username))
     # Issue #30: the code lookup runs for an unknown name too (against user id 0, which no
@@ -93,7 +99,14 @@ def start(db: DbSession, username: str, code: str, ip: str) -> tuple[str, str, f
         ratelimit.record_failure(db, key, ip)
         raise AuthError(400, RECOVERY_FAILED)
 
-    row.used = True
+    # Issue #47: claim the code with one atomic update. Requests that arrive together all
+    # read it as unused, but only one of them can change it from unused to used.
+    claimed = db.execute(update(RecoveryCode).where(RecoveryCode.id == row.id, RecoveryCode.used.is_(False))
+                         .values(used=True)).rowcount
+    if claimed != 1:
+        db.rollback()
+        ratelimit.record_failure(db, key, ip)
+        raise AuthError(400, RECOVERY_FAILED)
     token = secrets.token_urlsafe(32)
     now = clock.now()
     req = RecoveryRequest(id=secrets.token_urlsafe(12), user_id=user.id, token_hash=_hash_token(token),
@@ -160,6 +173,8 @@ def complete(db: DbSession, recovery_id: str, token: str, new_password: str) -> 
     )).all()
     for other in others:
         other.status = "cancelled"
+    # Issue #49: if the codes were stolen, the thief must not start again with the next one
+    codes_ended = db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id)).rowcount
     db.commit()
     db.refresh(user)
     message = "Your account was recovered. All sessions were ended and the password was changed."
@@ -167,6 +182,8 @@ def complete(db: DbSession, recovery_id: str, token: str, new_password: str) -> 
         message += f" {removed_passkeys} passkey(s) were removed; add them again from your security page."
     if others:
         message += f" {len(others)} other pending recovery request(s) were cancelled."
+    if codes_ended:
+        message += " Your remaining recovery codes no longer work: create new ones from your security page."
     notify(db, user.id, message)
     return user
 
